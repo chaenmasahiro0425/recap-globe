@@ -58,7 +58,7 @@ cd recap-globe
 | 📅 **Googleカレンダー**（.ics） | パソコンで カレンダーの設定 → インポート / エクスポート → エクスポート。zipを開いて中の .ics を入れます。Gmailから自動で入った便も読みます |
 | 📷 **写真**（JPEG・HEIC） | 位置情報が残っていれば、自動でその街に入ります。ない写真と動画は `my-trips/photos/街の名前/` に入れます。HEICはMacだけ対応 |
 | 📍 **Googleマップのタイムライン**（.json） | Android：設定 → 位置情報 → タイムライン → エクスポート<br>iPhone：マップの設定 → タイムラインのデータをエクスポート |
-| 📄 **表**（.csv） | `date` と `city` の2列だけ（[見本](examples/trips.csv)） |
+| 📄 **表**（.csv） | `date` と `city` の2列だけ。**帰ってきた日も1行**入れます（[見本](examples/trips.csv)） |
 
 ### 🔌 B. APIでつなぐ
 

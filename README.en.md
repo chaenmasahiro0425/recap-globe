@@ -41,7 +41,7 @@ Open `claude` or `codex` there and ask: "Make my 2026 travel recap. I live in To
 | 📅 **Google Calendar** (.ics) | Settings → Import & export → Export, then unzip. Flights added from Gmail are read too |
 | 📷 **Photos** (JPEG, HEIC on a Mac) | Photos with a location find their city. Put the others, and videos, in `my-trips/photos/<city>/` |
 | 📍 **Google Maps Timeline** (.json) | Android: Settings → Location → Timeline → Export. iPhone: Maps settings → Export Timeline data |
-| 📄 **Spreadsheet** (.csv) | Two columns: `date` and `city` ([example](examples/trips.csv)) |
+| 📄 **Spreadsheet** (.csv) | Two columns: `date` and `city`. **Add a row for the day you came home, too** ([example](examples/trips.csv)) |
 
 ### 🔌 B. Connect an API
 
