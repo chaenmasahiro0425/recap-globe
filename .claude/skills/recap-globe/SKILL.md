@@ -1,34 +1,73 @@
 ---
 name: recap-globe
-description: Collects a year of trips from whatever the user has (calendar export, booking emails, photos, notes, spreadsheets) and writes trips.json for recap-globe, which turns it into a vertical globe video. Use for "make my 2026 recap video", "year in travel video", "1年の旅を動画にして", "2026年の振り返りを地球儀で".
+description: Makes a vertical globe video of one year of travel (MP4), end to end. Collects the trips from files the user drops in my-trips/ or from connected services (Google Calendar, Gmail), checks them with the user, then renders the video with one command. Use for "make my 2026 travel recap", "year in travel video", "2026年の旅の動画を作って", "1年の振り返りを地球儀で".
 ---
 
 # recap-globe
 
-Goal: a correct `trips.json`, then a video the user is happy to post.
+You do the whole job: collect, check with the user, render, look at the result. The user should not have to open the app. Speak the user's language.
 
-1. Ask which year, which city is home, and which sources you may read. Read only those.
-2. Collect every leg. Good sources, in order of trust:
-   1. Airline and rail booking confirmations
-   2. Calendar events that name a flight or train
-   3. Photo GPS (`exiftool -csv -GPSLatitude# -GPSLongitude# -DateTimeOriginal <folder>`)
-   4. Hotel bookings and notes
-3. Clean up. Drop cancelled and rebooked trips. Merge the same flight found in two places. If two sources disagree, show both and ask. Never invent a trip.
-4. Show the list as a table (date, from, to, mode, source) and let the user remove anything private.
-5. Write `trips.json`:
+Run commands in the recap-globe repository (its package.json is named `recap-globe`). If you are elsewhere, clone `https://github.com/chaenmasahiro0425/recap-globe` first. Needs Node.js 20+ and Google Chrome or Edge. There is nothing to install.
+
+## 1. Choose how to get the trips
+
+Look in `my-trips/` first. If it has files, go with A and say so. If it only has README.md, ask once: files or connect? Also ask the year and home city if you cannot tell.
+
+**A. Files.** The user puts any of these in `my-trips/`: calendar `.ics`, Google Maps Timeline `.json`, `.csv` with `date,city`, photos. Go to step 2.
+
+**B. Connect.** Use what is already connected. Read only what you need, and never change, send or delete anything.
+- *Calendar connector or MCP (Google Calendar etc.)*: search the year for flights, trains and hotels. Search several words, such as `Flight to`, `フライト`, `新幹線`, `Hotel`, `Stay at`, and the user's airlines. Follow every page of results.
+- *Mail connector or MCP (Gmail etc.)*: search the year for booking confirmations, e-tickets, and also cancellations and changes.
+- *A Google CLI or API access the user already has*: save the Calendar API `events.list` response as `my-trips/calendar.json`. recap-globe reads that format as it is.
+- *Nothing connected*: ask the user to put the calendar's secret iCal address in `my-trips/calendar-url.txt` themselves (Google Calendar on a computer: Settings, the calendar's name, "Secret address in iCal format"). It works like a password. Do not ask for it in chat, open the file, or print it.
+
+From connectors, write what you found to `my-trips/trips.json` (format below). Keep it to dates, places and mode.
+
+## 2. List the trips
+
+```bash
+node src/cli.js make my-trips --year 2026 --home Tokyo --list --save
+```
+
+This prints the trips and saves them to `my-trips/trips.json` if that file is not there yet. From then on `trips.json` decides the route and the other files only add photos. To start over from the files, move `trips.json` away.
+
+## 3. Check with the user. Do not skip this
+
+Show a short table: date, from, to, mode. Point out anything odd: a city visited for zero days, two trips on the same day, a gap, a booking that was cancelled or changed, "way home, added". Where two sources disagree, show both. Never invent a trip. Ask what to fix and what to keep private, then edit `trips.json` and list again.
 
 ```json
-{ "trips": [
+{ "year": "2026", "home": "Tokyo", "comeHome": false, "trips": [
   { "date": "2026-02-03", "from": "HND", "to": "ICN", "mode": "flight" },
   { "date": "2026-04-04", "from": "Tokyo", "to": "Kyoto", "mode": "train" },
-  { "date": "2026-07-18", "to": { "name": "Lungern", "cc": "ch", "lat": 46.786, "lng": 8.16 }, "mode": "flight" }
+  { "date": "2026-07-18", "to": { "name": "Lungern", "ja": "ルンゲルン", "cc": "ch", "lat": 46.786, "lng": 8.16 }, "mode": "flight" }
 ] }
 ```
 
-   - `date`: YYYY-MM-DD, or YYYY-MM when the day is unknown
-   - `from` / `to`: airport code, city name, or an object with coordinates for small places. `from` is optional
-   - `mode`: `flight` or `train`
-   - No names, booking numbers, addresses or prices. The file does not need them
-6. Run `npm start`, tell the user to drop `trips.json` on the page, add photos with "+ photo", then press "Save video".
+- `date`: YYYY-MM-DD, or YYYY-MM if the day is unknown
+- `from`, `to`: airport code, city name in English or Japanese, or name + country code + coordinates for a small place. `from` can be left out
+- `mode`: `flight` or `train` (any ground travel)
+- `comeHome: false`: do not add a trip home at the end
 
-Do not post the video or commit `trips.json`. Remind the user to post trips after they are back.
+## 4. Photos (optional, but they make the video)
+
+Photos with a location go to their city by themselves. Put the others, and all videos, in `my-trips/photos/<city>/`. Up to three per stop. Copy, do not move, the user's originals. HEIC is converted on a Mac.
+
+## 5. Render
+
+```bash
+node src/cli.js make my-trips --lang en --out recap-2026.mp4
+```
+
+`--lang ja` for Japanese labels. Also `--title "2026 RECAP"`, `--subtitle "EVERYWHERE I WENT"`, `--music song.mp3`, `--fps 30`. Allow a few minutes. All options: `node src/cli.js make --help`.
+
+It starts a hidden Chrome, opens a local port and downloads satellite images from NASA. In a sandbox (Codex), request permission to run this command outside the sandbox with network access. If Chrome cannot start at all, run `npm start` and tell the user to drop `trips.json` on the page.
+
+## 6. Look at it before you hand it over
+
+If `ffmpeg` is there, make a contact sheet, open it, and check the title, city names, photos and the final numbers against the list:
+
+```bash
+ffmpeg -v error -y -i recap-2026.mp4 -vf "fps=1/2,scale=180:-1,tile=8x4" -frames:v 1 .cache/check.jpg
+```
+
+Then give the user the file path, the totals and what you left out. Do not post the video anywhere. Do not commit anything from `my-trips/`. Mention that a travel video is best posted after coming home.

@@ -1,9 +1,8 @@
 .cache/
 node_modules/
 .DS_Store
-*.mp4
-!docs/*.mp4
-
-trips.json
-!examples/trips.json
+# your own trips stay on your computer
+my-trips/*
+!my-trips/README.md
 *.ics
+*.mp4
