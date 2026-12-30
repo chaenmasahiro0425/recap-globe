@@ -33,6 +33,8 @@ node src/cli.js make my-trips --year 2026 --home Tokyo --list --save
 
 This prints the trips and saves them to `my-trips/trips.json` if that file is not there yet. From then on `trips.json` decides the route and the other files only add photos. To start over from the files, move `trips.json` away.
 
+`note: Could not find on the map` lists places that were left out of the route. Never skip it: tell the user, and add each one to `trips.json` with a name, country code and coordinates, or with a bigger city nearby if the user prefers.
+
 ## 3. Check with the user. Do not skip this
 
 Show a short table: date, from, to, mode. Point out anything odd: a city visited for zero days, two trips on the same day, a gap, a missing way home (for example Rome in May straight to Seoul in September: ask when they came back, and add that row), a booking that was cancelled or changed, "way home, added". Where two sources disagree, show both. Never invent a trip. Ask what to fix and what to keep private, then edit `trips.json` and list again.
