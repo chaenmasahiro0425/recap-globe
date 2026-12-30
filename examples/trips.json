@@ -1,0 +1,10 @@
+{
+  "trips": [
+    { "date": "2026-02-03", "from": "HND", "to": "ICN", "mode": "flight" },
+    { "date": "2026-02-07", "from": "ICN", "to": "HND", "mode": "flight" },
+    { "date": "2026-04-04", "from": "Tokyo", "to": "Kyoto", "mode": "train" },
+    { "date": "2026-04-06", "from": "Kyoto", "to": "Tokyo", "mode": "train" },
+    { "date": "2026-07-18", "from": "HND", "to": { "name": "Lungern", "cc": "ch", "lat": 46.786, "lng": 8.16 }, "mode": "flight" },
+    { "date": "2026-07-25", "to": "Tokyo", "mode": "flight" }
+  ]
+}

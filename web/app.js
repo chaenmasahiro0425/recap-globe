@@ -1,0 +1,85 @@
+import * as P from './parse.js'; import { createFilm } from './engine.js'; import { makeBeat, loadMusic } from './beat.js'; import { exportMP4 } from './export.js';
+const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search);
+const T = {
+  en: { h1: 'Your year, as a globe video.', lead: 'Drop what you already have. It finds the cities, flies the plane and saves a vertical MP4.', drop: 'Drop your files here', dropSub: 'Calendar .ics · photos · Google Maps Timeline · CSV · trips.json', sample: 'Try with a sample', safe: '🔒 Your files never leave this browser', how: 'How do I get these files?', check: 'Check your trips', year: 'Year', home: 'Home city', title: 'Title', sub: 'Subtitle', add: 'Add', empty: 'Your video appears here', save: 'Save video (MP4)', music: 'Use my own music', foot: 'MIT License · Imagery: NASA Blue Marble · Borders: Natural Earth · Airports: OurAirports', none: 'No trips found in these files.', one: 'Only one city so far. Set your home city or add another trip below.', found: (n, c) => `${n} trips, ${c} cities found. Remove anything you do not want to share.`, miss: 'Could not find on the map: ', heic: n => `${n} HEIC photos gave their location, but browsers cannot show HEIC. Export them as JPEG to see them in the video.`, work: 'Reading…', left: s => `About ${s} left. Keep this tab in front.`, done: 'Saved to your downloads folder.', mute: ' This browser could not add sound.', photo: '+ photo', noplace: n => `${n} photos or videos have no location, so they were left out. Add them to a city with "+ photo".`, auto: 'way home, added for you', cap: 'Tip: post after you are back. A travel video tells people where you are.', stop: 'Stop', map: 'Loading satellite images from NASA…',
+    ways: ['<b>Google Calendar</b>: Settings → Import &amp; export → Export. Unzip, then drop the .ics. Flights from Gmail are read automatically.', '<b>iPhone / Mac photos</b>: drop JPEG files that keep their location.', '<b>Google Maps Timeline</b>: phone Settings → Location → Timeline → Export (Android), or Maps → Settings → Export Timeline data (iPhone).', '<b>CSV</b>: two columns are enough, <code>date</code> and <code>city</code>.', '<b>Anything else</b>: ask Claude Code or ChatGPT to write a <code>trips.json</code>. The prompt is in the README.'] },
+  ja: { h1: '1年の移動を地球儀の動画に。', lead: '手元のファイルを落とすだけ。行った街を見つけて飛行機を飛ばし、縦動画（MP4）にします。', drop: 'ここにファイルを落とす', dropSub: 'カレンダー .ics・写真・Googleマップのタイムライン・CSV・trips.json', sample: '見本で試す', safe: '🔒 ファイルはこのブラウザの外に出ません', how: 'ファイルの用意のしかた', check: '旅の一覧を確かめる', year: '年', home: '拠点の街', title: 'タイトル', sub: 'サブタイトル', add: '追加', empty: 'ここに動画が出ます', save: '動画を保存（MP4）', music: '自分の曲を使う', foot: 'MIT License・衛星画像 NASA Blue Marble・国境 Natural Earth・空港 OurAirports', none: 'このファイルから旅が見つかりませんでした。', one: 'まだ1都市だけです。下の「拠点の街」を直すか、旅を足してください。', found: (n, c) => `移動${n}回・${c}都市が見つかりました。公開したくない行は消してください。`, miss: '地図で見つからなかった場所: ', heic: n => `HEIC写真${n}枚は場所だけ読みました。動画に映すにはJPEGで書き出してください。`, work: '読み込み中…', left: s => `残り約${s}。このタブを前に出したままにしてください。`, done: 'ダウンロードフォルダに保存しました。', mute: 'このブラウザでは音を付けられませんでした。', photo: '＋写真', noplace: n => `写真・動画${n}件は位置情報がないので入れていません。「＋写真」で街に足せます。`, auto: '帰り道（自動で追加）', cap: '投稿は帰ってからがおすすめです。旅の動画は、いまいる場所を伝えてしまいます。', stop: '中止', map: 'NASAの衛星画像を読み込み中…',
+    ways: ['<b>Googleカレンダー</b>：設定 → インポート / エクスポート → エクスポート。zipを開いて .ics を落とします。Gmailから入った便は自動で読みます。', '<b>写真</b>：位置情報が残っているJPEGを落とします。', '<b>Googleマップのタイムライン</b>：Androidは 設定 → 位置情報 → タイムライン → エクスポート。iPhoneは マップの設定 → タイムラインのデータをエクスポート。', '<b>CSV</b>：<code>date</code> と <code>city</code> の2列だけで動きます。', '<b>それ以外</b>：Claude Code や ChatGPT に <code>trips.json</code> を書いてもらいます。頼み方はREADMEにあります。'] }
+};
+let lang = Q.get('lang') || (navigator.language.startsWith('ja') ? 'ja' : 'en'), t = T[lang], gz, points = [], media = [], drop = new Set(), film = null, audio = null, music = null, at = 0, playing = null, exporting = null, build = 0, homeSet = null, comeHome = true;
+function paint() { t = T[lang]; document.documentElement.lang = lang; for (const e of document.querySelectorAll('[data-t]')) if (e.id !== 'musicName' || !music) e.textContent = t[e.dataset.t]; $('lang').textContent = lang === 'ja' ? 'English' : '日本語'; $('howto').innerHTML = t.ways.map(w => `<li>${w}</li>`).join(''); }
+const $empty = $('empty'), say = (s, bad) => { $('msg').textContent = s; $('msg').className = bad ? 'bad' : ''; };
+const ready = (async () => { const [c, a] = await Promise.all(['cities', 'airports'].map(async n => (await fetch(`data/${n}.json`)).json())); gz = P.makeGazetteer(c, a); $('cities').append(...c.slice(0, 1500).map(x => Object.assign(document.createElement('option'), { value: x[1] }))); })();
+const local = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+async function asMedia(f) {
+  if (f.type.startsWith('video/')) { const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: URL.createObjectURL(f) }); await new Promise((r, x) => { v.onloadeddata = r; v.onerror = () => x(Error(f.name)); }); return { video: v, start: Math.min(1, v.duration / 4) }; }
+  const b = await createImageBitmap(f), k = Math.min(1, 2400 / Math.max(b.width, b.height)); return { image: k < 1 ? await createImageBitmap(b, { resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: 'high' }) : b, src: URL.createObjectURL(f) };
+}
+async function take(files) {
+  if (exporting) return; await ready; say(t.work); const notes = []; let heic = 0, noplace = 0; const n0 = points.length;
+  for (const f of files) try {
+    const n = f.name.toLowerCase();
+    if (/\.(ics|ical)$/.test(n)) points.push(...P.parseICS(await f.text(), gz));
+    else if (/\.(csv|tsv)$/.test(n)) { const r = P.parseCSV(await f.text(), gz); points.push(...r); if (r.miss?.length) notes.push(t.miss + [...new Set(r.miss)].slice(0, 8).join(', ')); }
+    else if (/\.json$/.test(n)) points.push(...P.parseJSON(await f.text(), gz));
+    else if (/\.zip$/.test(n)) notes.push(`${f.name}: unzip first / 先にzipを開いてください`);
+    else if (/\.(jpe?g|png|webp|heic|heif)$/.test(n) || /^(image|video)\//.test(f.type)) {
+      let x = null; if (!f.type.startsWith('video/')) x = await exifr.parse(f, { pick: ['DateTimeOriginal', 'GPSLatitude', 'GPSLongitude', 'GPSLatitudeRef', 'GPSLongitudeRef'] }).catch(() => null);
+      const date = local(x?.DateTimeOriginal instanceof Date ? x.DateTimeOriginal : new Date(f.lastModified)); let to = null;
+      if (x?.latitude) { const p = P.photoPoint(date, x.latitude, x.longitude, gz); if (p) { points.push(p); to = p.to; } }
+      if (!to) noplace++; else if (/\.(heic|heif)$/.test(n)) heic++; else media.push({ date, to, ...await asMedia(f) });
+    } else notes.push(`${f.name}: ?`);
+  } catch (e) { notes.push(`${f.name}: ${e.message}`); }
+  if (heic) notes.push(t.heic(heic)); if (noplace) notes.push(t.noplace(noplace)); await refresh(notes, points.length === n0);
+}
+function place(route) { // put each photo on the stop where it was taken
+  for (const l of route.legs) l.media = (l.src.media || []).slice();
+  for (const m of media) { let best = null; route.legs.forEach((l, i) => { const nx = route.legs[i + 1]; if (P.km(m.to, l.to) < 80 && l.date.slice(0, 10) <= m.date.slice(0, 10) && (!nx || nx.date >= m.date)) best = l; }); if (best && best.media.length < 3) best.media.push(m); }
+}
+async function refresh(notes = [], nothing) {
+  const years = [...new Set(points.map(p => p.date.slice(0, 4)))].sort().reverse(); if (!years.length) return say([t.none, ...notes].join('\n'), true);
+  const y = years.includes($('year').value) ? $('year').value : years.map(v => [v, points.filter(p => p.date.startsWith(v)).length]).sort((a, b) => b[1] - a[1])[0][0], ny = $('year').value !== y;
+  $('year').replaceChildren(...years.map(v => new Option(v, v, v === y, v === y))); if (ny || !$('title').value) $('title').value = `${y} RECAP`; if (!$('sub').value) $('sub').value = 'EVERYWHERE I WENT';
+  const route = P.buildRoute(points.filter(p => !drop.has(p)), { year: y, home: homeSet, comeHome }); $('edit').hidden = false; if (route.home) $('home').value = route.home.name;
+  if (!route.legs.length) { build++; stop(); film = null; $('legs').replaceChildren(); $('stage').replaceChildren($empty); $('bar').hidden = $('out').hidden = true; return say([t.one, ...notes].join('\n'), true); }
+  place(route); const s = P.stats(route); say([t.found(route.legs.length, s.cities), t.cap, ...notes].join('\n'), nothing); list(route);
+  const my = ++build; stop(); const f = await createFilm({ mapEl: 'map', route, title: $('title').value, subtitle: $('sub').value, lang }).catch(e => { say(e.message, true); }); if (!f || my !== build) return;
+  film = f; audio = null; $('stage').replaceChildren(film.canvas); $('bar').hidden = $('out').hidden = false; at = 1.4; show(); await film.draw(at, true).catch(e => say(e.message, true)); window.recap.film = film; prepare(f);
+}
+async function prepare(f) { const s = $('stat'), id = setInterval(() => { if (f === film && !exporting) s.textContent = `${t.map} ${Math.round(f.loaded * 100)}%`; }, 200); await f.prefetch(); clearInterval(id); if (f === film && !exporting) s.textContent = ''; }
+// removing a stop also removes every other record and photo of that stop, so it cannot come back
+function remove(route, l) {
+  if (l.src.auto) comeHome = false; else {
+    const nx = route.legs[route.legs.indexOf(l) + 1], here = (to, d) => P.km(to, l.to) < 80 && d.slice(0, 10) >= l.date.slice(0, 10) && (!nx || nx.src.auto || d <= nx.date);
+    drop.add(l.src); for (const p of points) if (here(p.to, p.date)) drop.add(p); media = media.filter(m => !here(m.to, m.date));
+  }
+  refresh();
+}
+function list(route) {
+  $('legs').replaceChildren(...route.legs.map(l => {
+    const el = (k, o = {}, ...c) => { const e = Object.assign(document.createElement(k), o); e.append(...c); return e; };
+    const inp = el('input', { type: 'file', multiple: true, accept: 'image/*,video/*' }); inp.onchange = async () => { try { l.src.media = [...(l.src.media || []), ...await Promise.all([...inp.files].map(asMedia))].slice(0, 3); refresh(); } catch (e) { say(e.message, true); } };
+    const x = el('button', { type: 'button', className: 'x', textContent: '×' }); x.setAttribute('aria-label', 'remove ' + l.to.name); x.onclick = () => remove(route, l);
+    return el('div', { className: 'leg' }, el('time', { textContent: l.date.slice(0, 10) }), el('span', { textContent: l.mode === 'flight' ? '✈️' : '🚆' }), el('div', {}, el('img', { className: 'f', src: `vendor/flags/${l.to.cc}.svg`, alt: '' }), lang === 'ja' ? l.to.ja || l.to.name : l.to.name, l.src.auto ? el('small', { textContent: ' ' + t.auto }) : ''), el('div', { className: 'm' }, ...l.media.map(m => m.src ? el('img', { src: m.src, alt: '' }) : m.video ? '🎬' : '🖼'), el('label', {}, t.photo, inp)), x);
+  }));
+}
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, show = () => { $('seek').value = at / film.total * 1000; $('time').textContent = `${mmss(at)} / ${mmss(film.total)}`; };
+const sound = async () => audio ||= music ? await loadMusic(music, film.total) : await makeBeat(film.total, film);
+function stop() { if (playing) { playing.src.stop(); playing.ctx.close(); playing = null; } $('play').textContent = '▶'; }
+async function play() { if (playing) return stop(); const f = film, buf = await sound(), ctx = new AudioContext(), src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); if (at > f.total - .1) at = 0; const s0 = ctx.currentTime + .05, a0 = at; src.start(s0, a0); const me = playing = { src, ctx }; $('play').textContent = '❚❚'; while (playing === me) { at = a0 + Math.max(0, ctx.currentTime - s0); if (at >= f.total) { at = f.total; show(); stop(); break; } await f.draw(at); show(); await new Promise(requestAnimationFrame); } }
+const lock = v => { document.querySelector('.left').inert = $('bar').inert = $('lang').disabled = $('music').disabled = v; }; // what you see is what gets saved
+async function save() {
+  if (exporting) return exporting.abort(); stop(); const b = $('save'), p = $('prog'), ja = lang === 'ja'; exporting = new AbortController(); b.textContent = t.stop; p.hidden = false; const f = film, name = `recap-${$('year').value}.mp4`; lock(true);
+  try { const id = setInterval(() => { p.value = film.loaded; $('stat').textContent = `${t.map} ${Math.round(film.loaded * 100)}%`; }, 200); const stopped = new Promise((_, x) => exporting.signal.addEventListener('abort', () => x(new DOMException('Cancelled', 'AbortError')))); await Promise.race([film.prefetch(), stopped]).finally(() => clearInterval(id)); const r = await exportMP4(f, await sound(), { fps: $('smooth').checked ? 60 : 30, signal: exporting.signal, onProgress: (v, s) => { p.value = v; if (s) $('stat').textContent = t.left(s > 90 ? Math.ceil(s / 60) + (ja ? '分' : ' min') : Math.ceil(s) + (ja ? '秒' : ' s')); } }); window.recap.blob = r.blob; window.recap.frames = r.frames; if (!Q.has('nodl')) Object.assign(document.createElement('a'), { href: URL.createObjectURL(r.blob), download: name }).click(); $('stat').textContent = t.done + (r.sound ? '' : t.mute); return r; }
+  catch (e) { $('stat').textContent = e.name === 'AbortError' ? '' : e.message; if (e.name !== 'AbortError') throw e; } finally { exporting = null; lock(false); b.textContent = t.save; p.hidden = true; }
+}
+// little painted postcards, so the sample shows what photos look like
+function postcard(i) { const c = new OffscreenCanvas(1080, 1920), g = c.getContext('2d'), h = [18, 205, 268, 158, 340, 38][i % 6], s = g.createLinearGradient(0, 0, 0, 1300); s.addColorStop(0, `hsl(${h + 20} 70% 34%)`); s.addColorStop(1, `hsl(${h} 90% 78%)`); g.fillStyle = s; g.fillRect(0, 0, 1080, 1920); g.fillStyle = `hsl(${h + 25} 100% 92%)`; g.beginPath(); g.arc(760 - i * 70, 700, 120, 0, 7); g.fill(); for (let k = 0; k < 4; k++) { g.fillStyle = `hsl(${h + 215 - k * 6} 42% ${46 - k * 11}%)`; g.beginPath(); g.moveTo(0, 1920); for (let x = 0; x <= 1080; x += 12) g.lineTo(x, 900 + k * 190 - Math.abs(Math.sin(x / (210 - k * 24) + i * 1.7 + k * 2)) * (230 - k * 45) - Math.sin(x / 37 + k) * 10); g.lineTo(1080, 1920); g.fill(); } return c.transferToImageBitmap(); }
+async function sample() { await ready; points = P.parseCSV(await (await fetch('sample.csv')).text(), gz); media = []; drop.clear(); homeSet = null; comeHome = true; let i = 0; for (const p of points) if (['Honolulu', 'Kyoto', 'Paris', 'Reykjavik', 'Cairo', 'Queenstown'].includes(p.to.name)) p.media = [{ image: postcard(i++) }]; $('title').value = ''; await refresh(); }
+window.recap = { take, sample, save }; paint();
+$('lang').onclick = () => { lang = lang === 'ja' ? 'en' : 'ja'; paint(); if (points.length) refresh(); }; $('sample').onclick = sample; $('drop').onclick = () => $('file').click(); $('drop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } }; $('file').onclick = e => e.stopPropagation(); $('file').onchange = e => { take([...e.target.files]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('on'); }); addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('on'); }); addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('on'); if (e.dataTransfer.files.length) take([...e.dataTransfer.files]); });
+$('year').onchange = () => { $('title').value = ''; refresh(); }; $('home').onchange = () => { homeSet = gz.city($('home').value) || homeSet; refresh(); }; $('title').onchange = $('sub').onchange = () => refresh(); $('add').onsubmit = e => { e.preventDefault(); const to = gz.city($('addCity').value); if (!to) return say(t.miss + $('addCity').value, true); points.push({ date: $('addDate').value + 'T12:00', kind: 'visit', to }); $('addCity').value = ''; refresh(); };
+$('play').onclick = play; $('seek').oninput = () => { stop(); at = $('seek').value / 1000 * film.total; show(); film.draw(at, true); }; $('save').onclick = () => save().catch(() => {}); $('music').onchange = e => { music = e.target.files[0] || null; audio = null; $('musicName').textContent = music ? '♪ ' + music.name : t.music; };
+if (Q.has('sample')) sample();

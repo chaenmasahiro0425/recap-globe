@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>recap-globe — your year, as a globe video</title>
+<meta name="description" content="Drop your calendar, photos or location history. Get a year-in-travel globe video. Everything stays in your browser."><link rel="icon" href="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27><text y=%27.9em%27 font-size=%2790%27>🌍</text></svg>"><link rel="stylesheet" href="vendor/maplibre-gl.css"><link rel="stylesheet" href="style.css"></head><body>
+<div id="map"></div>
+<header><b>recap&#8209;globe</b><nav><button id="lang" type="button"></button><a href="https://github.com/chaenmasahiro0425/recap-globe">GitHub</a></nav></header>
+<main><section class="left"><h1 data-t="h1"></h1><p class="lead" data-t="lead"></p>
+<div id="drop" tabindex="0" role="button"><div class="icons"><i>📅</i><i>📷</i><i>📍</i><i>📄</i></div><strong data-t="drop"></strong><span data-t="dropSub"></span><input id="file" type="file" multiple></div>
+<div class="row"><button id="sample" type="button" class="ghost" data-t="sample"></button><span class="safe" data-t="safe"></span></div>
+<div id="msg" role="status"></div>
+<details><summary data-t="how"></summary><ul id="howto"></ul></details>
+<section id="edit" hidden><h2 data-t="check"></h2><div class="opts"><label><span data-t="year"></span><select id="year"></select></label><label><span data-t="home"></span><input id="home" list="cities"></label><label><span data-t="title"></span><input id="title" maxlength="22"></label><label><span data-t="sub"></span><input id="sub" maxlength="34"></label></div>
+<div id="legs"></div><form id="add"><input id="addDate" type="date" required><input id="addCity" list="cities" required><button class="ghost" data-t="add"></button></form><datalist id="cities"></datalist></section></section>
+<section class="right"><div id="stage"><div id="empty" data-t="empty"></div></div><div id="bar" hidden><button id="play" type="button" aria-label="play">▶</button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="time"><span id="time"></span></div>
+<div id="out" hidden><button id="save" type="button" data-t="save"></button><div class="row"><label><input type="checkbox" id="smooth" checked> 60fps</label><label class="file"><span id="musicName" data-t="music"></span><input id="music" type="file" accept="audio/*"></label></div><progress id="prog" max="1" value="0" hidden></progress><p id="stat"></p></div></section></main>
+<footer data-t="foot"></footer>
+<script src="vendor/maplibre-gl.js"></script><script src="vendor/exifr.js"></script><script type="module" src="app.js"></script></body></html>

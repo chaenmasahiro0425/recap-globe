@@ -1,0 +1,9 @@
+.cache/
+node_modules/
+.DS_Store
+*.mp4
+!docs/*.mp4
+
+trips.json
+!examples/trips.json
+*.ics
