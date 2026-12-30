@@ -58,11 +58,13 @@ function icsEvents(text) {
   return out;
 }
 const icsDate = s => { const m = String(s).match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d))?/); return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4] || '12'}:${m[5] || '00'}` : null; };
-export function parseICS(text, gz) {
+export const parseICS = (text, gz) => parseEvents(icsEvents(text).map(e => ({ date: icsDate(e.DTSTART), s: e.SUMMARY || '', loc: e.LOCATION || '', off: /CANCELLED/i.test(e.STATUS || '') })), gz);
+// the same events as the Google Calendar API returns them: { items: [...] } or { events: [...] }
+const parseAPI = (list, gz) => parseEvents(list.map(e => { const d = String(e?.start?.dateTime || e?.start?.date || ''); return { date: /^\d{4}-\d\d-\d\d/.test(d) ? d.length > 10 ? d.slice(0, 16) : d + 'T12:00' : null, s: String(e?.summary || ''), loc: String(e?.location || ''), off: e?.status === 'cancelled' }; }), gz);
+function parseEvents(events, gz) {
   const out = [];
-  for (const e of icsEvents(text)) {
-    if (/CANCELLED/i.test(e.STATUS || '')) continue;
-    const date = icsDate(e.DTSTART), s = e.SUMMARY || '', loc = e.LOCATION || ''; if (!date) continue;
+  for (const { date, s, loc, off } of events) {
+    if (off || !date) continue;
     const isFlight = /flight|フライト|✈|飛行機|搭乗/i.test(s), isTrain = /\btrain to\b|新幹線|🚄|のぞみ|\brail\b/i.test(s), isStay = /^stay at|hotel|ホテル|🏨|check.?in|宿泊/i.test(s);
     const codes = isTrain ? [] : (s.match(/\b[A-Z]{3}\b/g) || []).filter(c => gz.airport(c));
     if (codes.length >= 2 && (isFlight || /[-–→>~〜]/.test(s))) { out.push({ date, kind: 'flight', from: gz.airport(codes[0]), to: gz.airport(codes[1]) }); continue; }
@@ -112,10 +114,11 @@ export const photoPoint = (date, lat, lng, gz) => { const to = gz.nearest(lat, l
 export function parseJSON(text, gz) {
   const j = JSON.parse(text);
   if (Array.isArray(j?.trips)) return j.trips.map(t => {
-    const p = x => !x ? null : typeof x === 'object' ? { ja: x.name, pop: 0, ...x } : /^[A-Z]{3}$/.test(x) && gz.airport(x) || gz.city(x) || gz.address(x);
+    const p = x => !x ? null : typeof x === 'object' ? (x.name && x.cc && isFinite(x.lat) && isFinite(x.lng) ? { ja: x.name, pop: 0, ...x, lat: +x.lat, lng: +x.lng } : null) : /^[A-Z]{3}$/.test(x) && gz.airport(x) || gz.city(x) || gz.address(x);
     const d = String(t.date ?? '').match(/^(\d{4})-?(\d\d)(?:-?(\d\d))?(T\d\d:\d\d)?/);
     return { date: d && `${d[1]}-${d[2]}-${d[3] || '15'}${d[4] || 'T12:00'}`, kind: /train|car|ground/.test(t.mode) ? 'train' : t.mode === 'flight' ? 'flight' : 'visit', from: p(t.from), to: p(t.to || t.city) };
   }).filter(x => x.date && x.to);
+  const ev = j?.items || j?.events || (Array.isArray(j) && j.some(e => e?.start?.date || e?.start?.dateTime) ? j : null); if (Array.isArray(ev)) return parseAPI(ev, gz);
   return parseTimeline(j, gz);
 }
 

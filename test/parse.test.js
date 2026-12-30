@@ -55,3 +55,7 @@ test('many holiday photos do not move your home', () => {
   for (let d = 3; d < 7; d++) v.push(P.photoPoint(`2026-02-0${d}T18:00`, 37.56, 126.98, gz));
   assert.equal(P.buildRoute(v, { year: 2026 }).home.name, 'Tokyo');
 });
+test('Google Calendar API answers are read as they are', () => {
+  const a = { summary: 'Flight to Seoul (KE 720)', location: 'Tokyo NRT', start: { dateTime: '2026-02-03T09:25:00+09:00' } }, off = { ...a, status: 'cancelled' }, gone = { status: 'cancelled' };
+  for (const j of [{ items: [a, off] }, { events: [gone, a] }, [gone, a]]) assert.deepEqual(P.parseJSON(JSON.stringify(j), gz).map(x => [x.date, x.from.name, x.to.name]), [['2026-02-03T09:25', 'Tokyo', 'Seoul']]);
+});

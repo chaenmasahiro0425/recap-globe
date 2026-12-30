@@ -17,10 +17,11 @@ const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT
 
 // NASA tiles: kept in memory for this visit and in the browser cache for the next one
 const mem = new Map(); let store;
+export const tiles = { url: k => TILE + k + '.jpeg', warm: null }; // the command line serves them from its own disk cache
 function tile(k) {
   if (!mem.has(k)) mem.set(k, (async () => {
-    store ||= 'caches' in self ? caches.open('blue-marble').catch(() => null) : Promise.resolve(null);
-    const u = TILE + k + '.jpeg', c = await store, hit = c && await c.match(u); if (hit) return hit.blob();
+    store ||= 'caches' in self && !tiles.warm ? caches.open('blue-marble').catch(() => null) : Promise.resolve(null);
+    const u = tiles.url(k), c = await store, hit = c && await c.match(u); if (hit) return hit.blob();
     for (let n = 0; ; n++) try { const q = await fetch(u); if (!q.ok) throw Error('Map image ' + q.status); if (c) c.put(u, q.clone()).catch(() => {}); return await q.blob(); } catch (e) { if (n > 3) { mem.delete(k); throw e; } await new Promise(r => setTimeout(r, 400 * (n + 1))); }
   })());
   return mem.get(k);
@@ -182,7 +183,7 @@ export async function createFilm({ mapEl, route, title = '2026 RECAP', subtitle 
   const prefetch = () => fetching ||= (async () => {
     const need = new Set(); for (let z = 0; z < 3; z++) for (let y = 0; y < 2 ** z; y++) for (let x = 0; x < 2 ** z; x++) need.add(`${z}/${y}/${x}`);
     await (busy = busy.catch(() => {}).then(() => { for (let t = 0; t < GLOBE; t += 1 / 30) { aim(t); for (const { canonical: k } of map.coveringTiles({ tileSize: 256, minzoom: 0, maxzoom: 8, roundZoom: true })) need.add(`${k.z}/${k.y}/${k.x}`); } }));
-    const L = [...need]; let i = 0, done = 0; await Promise.all(Array.from({ length: 24 }, async () => { while (i < L.length) { await tile(L[i++]).catch(() => {}); film.loaded = ++done / L.length; } })); return L.length;
+    const L = [...need]; let i = 0, done = 0; if (tiles.warm) await tiles.warm(L); await Promise.all(Array.from({ length: 24 }, async () => { while (i < L.length) { await tile(L[i++]).catch(() => {}); film.loaded = ++done / L.length; } })); return L.length;
   })();
   const draw = (t, wait = false) => (busy = busy.catch(() => {}).then(async () => { t = clamp(t, 0, TOTAL - 1e-4); if (t < INTRO * BEAT) await intro(t, wait); else { const s = segs.find(s => t < s.o1) || segs[segs.length - 1]; s.g ? await globe(Math.min(s.tg + t - s.o0, GLOBE - 1e-4), wait) : await card(s, t - s.o0, wait); } return cv; }));
   const film = { canvas: cv, draw, prefetch, loaded: 0, total: TOTAL, end: END, intro: INTRO * BEAT, stats: st, legs };

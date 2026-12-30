@@ -1,6 +1,6 @@
 {
   "name": "recap-globe",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Drop your calendar, photos or location history. Get a year-in-travel globe video.",
   "type": "module",
   "license": "MIT",
@@ -12,6 +12,7 @@
   },
   "scripts": {
     "start": "node src/cli.js",
+    "make": "node src/cli.js make",
     "test": "node --test"
   }
 }
