@@ -25,6 +25,8 @@ From connectors, write what you found to `my-trips/trips.json` (format below). K
 
 ## 2. List the trips
 
+**Codex: every `node src/cli.js make` command has to run outside the sandbox**, because the sandbox does not let Chrome start on a Mac. Ask for that approval on the first try and tell the user why: it starts a hidden Chrome, opens a local port and downloads satellite images from NASA. Do not look for a workaround inside the sandbox. If approval is refused, give the user the command to run in their own terminal.
+
 ```bash
 node src/cli.js make my-trips --year 2026 --home Tokyo --list --save
 ```
@@ -60,7 +62,7 @@ node src/cli.js make my-trips --lang en --out recap-2026.mp4
 
 `--lang ja` for Japanese labels. Also `--title "2026 RECAP"`, `--subtitle "EVERYWHERE I WENT"`, `--music song.mp3`, `--fps 30`. Allow a few minutes. All options: `node src/cli.js make --help`.
 
-It starts a hidden Chrome, opens a local port and downloads satellite images from NASA. In a sandbox (Codex), request permission to run this command outside the sandbox with network access. If Chrome cannot start at all, run `npm start` and tell the user to drop `trips.json` on the page.
+If Chrome is missing, run `npm start` and tell the user to drop `trips.json` on the page.
 
 ## 6. Look at it before you hand it over
 

@@ -69,7 +69,7 @@ export async function make(args) {
         } catch (e) { end(fail, e); } }); return true;
       }, 0, port => {
         chrome = spawn(exe, ['--headless=new', `--user-data-dir=${path.join(root, '../.cache/chrome')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--window-size=1280,1000', '--remote-debugging-port=0', `http://localhost:${port}/?job=${token}`], { stdio: 'ignore' });
-        chrome.on('error', e => end(fail, e)).on('exit', c => end(fail, Error(`Chrome closed early (${c})`)));
+        chrome.on('error', e => end(fail, e)).on('exit', c => end(fail, Error(`Chrome could not start (${c ?? 'stopped by the system'}). If this ran inside a sandbox (Codex), run the same command again outside the sandbox, with the user's approval. Nothing else needs to change.`)));
       }, e => end(fail, e));
     });
     if (video) { const out = path.resolve(o.out || `recap-${result.year}.mp4`); fs.copyFileSync(video, out); console.log(`\nsaved: ${out} (${(fs.statSync(out).size / 1e6).toFixed(0)} MB)`); }
