@@ -7,7 +7,7 @@ export const HELP = `recap-globe make [folder]     make the video from the files
   --save              write the trips to <folder>/trips.json, so you can correct them
   --year 2026         --home Tokyo        --no-return   do not add a trip home at the end
   --title "2026 RECAP"    --subtitle "EVERYWHERE I WENT"    --lang en|ja
-  --music song.mp3    --fps 60|30         --out recap-2026.mp4
+  --music song.mp3    --fps 60|30         --out recap-2026.mp4   (an existing file is never replaced)
   --chrome <path>     use this Chrome or Edge
 
 In the folder: calendar .ics, Google Calendar API .json, Google Maps Timeline .json, .csv, trips.json,
@@ -38,17 +38,18 @@ async function collect(dir, tmp) {
     const f = path.join(d, e.name), x = path.extname(e.name).toLowerCase(); if (e.name.startsWith('.')) continue;
     if (e.isDirectory()) { walk(f, e.name); continue; } if (!e.isFile()) continue;
     if (/^\.hei[cf]$/.test(x)) { if (process.platform !== 'darwin') { notes.push(`${e.name}: HEIC cannot be shown, export it as JPEG`); continue; } const j = path.join(tmp, files.length + '.jpg'); execFileSync('sips', ['-s', 'format', 'jpeg', '-Z', '2400', f, '--out', j], { stdio: 'ignore' }); add(j, folder, path.basename(e.name, path.extname(e.name)) + '.jpg'); }
+    else if (e.name === 'trips.json' && folder) notes.push(`${folder}/trips.json was ignored. Only the one directly in the folder counts`);
     else if (TYPE[x]) add(f, folder);
   } };
   walk(dir, null);
-  const u = path.join(dir, 'calendar-url.txt'); if (fs.existsSync(u)) for (const [i, l] of fs.readFileSync(u, 'utf8').split(/\s+/).filter(l => /^(https|webcal):\/\//.test(l)).entries()) { // the address is a secret: never print it
+  const u = path.join(dir, 'calendar-url.txt'), plan = fs.existsSync(path.join(dir, 'trips.json')); if (!plan && fs.existsSync(u)) for (const [i, l] of fs.readFileSync(u, 'utf8').split(/\s+/).filter(l => /^(https|webcal):\/\//.test(l)).entries()) { // the address is a secret: never print it
     const r = await fetch(l.replace(/^webcal:/, 'https:')).catch(() => null), t = r?.ok ? await r.text() : ''; if (!t.includes('BEGIN:VCALENDAR')) throw Error(`calendar-url.txt, address ${i + 1}: could not read a calendar${r ? ` (${r.status})` : ''}`); const f = path.join(tmp, `calendar-${i}.ics`); fs.writeFileSync(f, t, { mode: 0o600 }); add(f, null); }
   if (!files.length) throw Error(`Nothing to read in ${dir}. Put a calendar file, photos or trips.json there.`); return { files, notes };
 }
 const table = r => r.trips.map(t => [t.date, t.mode === 'flight' ? 'flight' : 'ground', `${t.from.name} -> ${t.to.name}`, `${t.km.toLocaleString('en-US')} km`, t.photos ? `${t.photos} photo${t.photos > 1 ? 's' : ''}` : '', t.auto ? '(way home, added)' : ''].filter(Boolean).join('  ')).join('\n');
 
 export async function make(args) {
-  const o = options(args); if (o.help) return console.log(HELP); const dir = path.resolve(o.folder), exe = findChrome(o.chrome), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'recap-globe-')), token = crypto.randomBytes(16).toString('hex'); let chrome, server;
+  const o = options(args); if (o.help) return console.log(HELP); if (o.out && !/\.mp4$/i.test(o.out)) throw Error('--out must end with .mp4'); const dir = path.resolve(o.folder), exe = findChrome(o.chrome), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'recap-globe-')), token = crypto.randomBytes(16).toString('hex'); let chrome, server;
   fs.mkdirSync(shelf, { recursive: true }); const stop = () => { chrome?.kill(); fs.rmSync(tmp, { recursive: true, force: true }); process.exit(130); }; process.once('SIGINT', stop).once('SIGTERM', stop);
   try {
     const { files, notes } = await collect(dir, tmp), plan = files.find(f => f.name === 'trips.json' && !f.folder); if (o.music && !fs.existsSync(o.music)) throw Error(`Not found: ${o.music}`);
@@ -72,6 +73,6 @@ export async function make(args) {
         chrome.on('error', e => end(fail, e)).on('exit', c => end(fail, Error(`Chrome could not start (${c ?? 'stopped by the system'}). If this ran inside a sandbox (Codex), run the same command again outside the sandbox, with the user's approval. Nothing else needs to change.`)));
       }, e => end(fail, e));
     });
-    if (video) { const out = path.resolve(o.out || `recap-${result.year}.mp4`); fs.copyFileSync(video, out); console.log(`\nsaved: ${out} (${(fs.statSync(out).size / 1e6).toFixed(0)} MB)`); }
+    if (video) { const want = path.resolve(o.out || `recap-${result.year}.mp4`); let out = want; for (let n = 2; ; n++) try { fs.copyFileSync(video, out, fs.constants.COPYFILE_EXCL); break; } catch (e) { if (e.code !== 'EEXIST') throw e; out = want.replace(/\.mp4$/i, `-${n}.mp4`); } console.log(`\nsaved: ${out} (${(fs.statSync(out).size / 1e6).toFixed(0)} MB)`); }
   } finally { if (chrome && chrome.exitCode === null) { const gone = new Promise(r => chrome.removeAllListeners('exit').once('exit', r)); chrome.kill(); await Promise.race([gone, new Promise(r => setTimeout(r, 4000))]); } server?.closeAllConnections?.(); server?.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 }

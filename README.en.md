@@ -2,7 +2,7 @@
 
 # recap-globe
 
-**Drop the files you already have. Get your year of travel as a vertical globe video.**
+**Ask Claude Code or Codex. Get your year of travel as a vertical globe video.**
 
 <img src="docs/demo.gif" width="240" alt="Sample video">
 
@@ -10,69 +10,72 @@
 
 </div>
 
-- **Free. No sign-up, no API key**
-- **Your files never leave the browser.** There is no server to upload to
-- 1080×1920 MP4, ready for Reels, TikTok and X
-- Comes with a tune the browser plays itself, so it is safe to post
+```text
+make my 2026 travel recap
+```
 
-## Use it
+- Give it your trips in two ways: **drop files** or **connect an API**. The agent collects and checks them with you
+- 1080×1920, 60 fps MP4, ready for Reels, TikTok and X
+- Comes with a tune the program plays itself, so it is safe to post
+- Rendering needs no API key and costs nothing extra
 
-**In the browser:** https://chaenmasahiro0425.github.io/recap-globe/ (Chrome or Edge on a computer). Press "Try with a sample" first.
+## Start
 
-**On your machine:** Node.js 20 or later, nothing else to install.
+You need [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex), [Node.js](https://nodejs.org/) 20+, and Google Chrome or Edge.
 
 ```bash
 git clone https://github.com/chaenmasahiro0425/recap-globe.git
 cd recap-globe
-npm start
 ```
 
-1. **Drop** your files on the page. You can mix them
-2. **Check** the list of cities. Remove what you do not want to share
-3. **Save.** A 30-second video takes about two minutes on an Apple silicon Mac
+Open `claude` or `codex` there and ask: "Make my 2026 travel recap. I live in Tokyo." The skill is included, so there is nothing to set up. You get a list to check, then `recap-2026.mp4`.
 
-<img src="docs/app.png" alt="The app">
+> **Codex** will ask to run outside its sandbox, because rendering starts Chrome. Approve it to continue.
 
-## Files it reads
+## Two ways to give it your trips
+
+### 📁 A. Drop files into `my-trips/`
 
 | File | How to get it |
 |---|---|
 | 📅 **Google Calendar** (.ics) | Settings → Import & export → Export, then unzip. Flights added from Gmail are read too |
-| 📷 **Photos** (JPEG) | Any photo that keeps its location. It opens when the plane lands in that city |
+| 📷 **Photos** (JPEG, HEIC on a Mac) | Photos with a location find their city. Put the others, and videos, in `my-trips/photos/<city>/` |
 | 📍 **Google Maps Timeline** (.json) | Android: Settings → Location → Timeline → Export. iPhone: Maps settings → Export Timeline data |
-| 📄 **Spreadsheet** (.csv) | Two columns are enough: `date` and `city` ([example](examples/trips.csv)) |
-| 🤖 **Anything else** | Ask an AI to write `trips.json` ([example](examples/trips.json)) |
+| 📄 **Spreadsheet** (.csv) | Two columns: `date` and `city` ([example](examples/trips.csv)) |
 
-With **Claude Code**, open this folder and say "make my 2026 travel recap". The [skill](.claude/skills/recap-globe/SKILL.md) is included. With other assistants, paste this and attach your booking emails or notes:
+### 🔌 B. Connect an API
 
-```text
-Turn these into one JSON file of my 2026 trips.
+- **Connector / MCP**: connect Google Calendar or Gmail to Claude Code or Codex, and the agent looks for flights and bookings. The most accurate way
+- **Secret iCal address**: on a computer, Google Calendar settings → your calendar → "Secret address in iCal format". Paste it into `my-trips/calendar-url.txt`
+- **Google Calendar API**: save an `events.list` response as `my-trips/calendar.json`. It is read as it is
 
-{ "trips": [
-  { "date": "2026-02-03", "from": "HND", "to": "ICN", "mode": "flight" },
-  { "date": "2026-04-04", "from": "Tokyo", "to": "Kyoto", "mode": "train" }
-] }
+The secret address works like a password. Put it in the file, not in the chat. Git ignores everything in `my-trips/`.
 
-- date is YYYY-MM-DD, or YYYY-MM if the day is unknown
-- from and to are airport codes or city names in English
-- mode is flight or train
-- Leave out cancelled trips and duplicates
-- Do not invent trips. Ask me about anything unclear
-- No names, booking numbers or prices
+## Without an AI
+
+```bash
+npm run make -- my-trips --list    # only list the trips
+npm run make -- my-trips           # make the video
 ```
+
+A 15-second video takes about a minute the first time (it loads satellite images) and 20 seconds after that on an Apple silicon Mac. Or use the page: `npm start`, or https://chaenmasahiro0425.github.io/recap-globe/, which also has a sample.
+
+<img src="docs/app.png" alt="The app">
 
 ## Good to know
 
-- HEIC photos give their location, but browsers cannot show them. Export as JPEG
-- Photos without a location, and all videos, are left out until you add them to a city with "+ photo"
+- On the page, HEIC cannot be shown and photos without a location need "+ photo"
+- If `my-trips/trips.json` exists, it alone decides the route ([example](examples/trips.json))
+- Calendars often keep cancelled or changed flights. Check the list
 - The final trip home is added for you. Remove it if you did not go home
 - Distances are great-circle distances between cities, not the exact route flown
-- The only network traffic is satellite images from NASA. NASA's servers can see which map areas were requested, never your files
+- The video is made on your computer. The only network traffic is satellite images from NASA and the calendar address you wrote yourself. NASA's servers can see which map areas were requested
+- **What an AI agent reads, such as your trip list or mail, goes to the company that runs it.** Use "Without an AI" to avoid that
 - The video shows cities and months. **Post it after you are back**
 
 ## Code
 
-`web/parse.js` files to one route · `web/engine.js` draws any moment of the film · `web/beat.js` music · `web/export.js` MP4 via WebCodecs. Run `npm test`.
+`.claude/skills/recap-globe` agent instructions (Codex reads the same through `.agents/skills`) · `src/make.js` folder to MP4 through a hidden Chrome · `web/parse.js` files to one route · `web/engine.js` draws any moment of the film · `web/beat.js` music · `web/export.js` MP4 via WebCodecs. Run `npm test`.
 
 ## License
 

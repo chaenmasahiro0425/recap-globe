@@ -60,7 +60,7 @@ Photos with a location go to their city by themselves. Put the others, and all v
 node src/cli.js make my-trips --lang en --out recap-2026.mp4
 ```
 
-`--lang ja` for Japanese labels. Also `--title "2026 RECAP"`, `--subtitle "EVERYWHERE I WENT"`, `--music song.mp3`, `--fps 30`. Allow a few minutes. All options: `node src/cli.js make --help`.
+`--lang ja` for Japanese labels. Also `--title "2026 RECAP"`, `--subtitle "EVERYWHERE I WENT"`, `--music song.mp3`, `--fps 30`. Allow a few minutes. An existing file is never replaced: read the `saved:` line for the real name. All options: `node src/cli.js make --help`.
 
 If Chrome is missing, run `npm start` and tell the user to drop `trips.json` on the page.
 

@@ -118,7 +118,7 @@ export function parseJSON(text, gz) {
     const d = String(t.date ?? '').match(/^(\d{4})-?(\d\d)(?:-?(\d\d))?(T\d\d:\d\d)?/);
     return { date: d && `${d[1]}-${d[2]}-${d[3] || '15'}${d[4] || 'T12:00'}`, kind: /train|car|ground/.test(t.mode) ? 'train' : t.mode === 'flight' ? 'flight' : 'visit', from: p(t.from), to: p(t.to || t.city) };
   }).filter(x => x.date && x.to);
-  const ev = j?.items || j?.events || (Array.isArray(j) && j[0]?.start && j[0]?.summary !== undefined ? j : null); if (Array.isArray(ev)) return parseAPI(ev, gz);
+  const ev = j?.items || j?.events || (Array.isArray(j) && j.some(e => e?.start?.date || e?.start?.dateTime) ? j : null); if (Array.isArray(ev)) return parseAPI(ev, gz);
   return parseTimeline(j, gz);
 }
 

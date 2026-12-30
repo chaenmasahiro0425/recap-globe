@@ -16,7 +16,7 @@ async function asMedia(f) {
   if (f.type.startsWith('video/')) { const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: URL.createObjectURL(f) }); await new Promise((r, x) => { v.onloadeddata = r; v.onerror = () => x(Error(f.name)); }); return { video: v, start: Math.min(1, v.duration / 4) }; }
   const b = await createImageBitmap(f), k = Math.min(1, 2400 / Math.max(b.width, b.height)); return { image: k < 1 ? await createImageBitmap(b, { resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: 'high' }) : b, src: URL.createObjectURL(f) };
 }
-let jobNotes = [];
+let jobNotes = [], ownTitle = false, listOnly = false, listed = null;
 async function take(files, quiet) {
   if (exporting) return; await ready; say(t.work); const notes = []; let heic = 0, noplace = 0; const n0 = points.length;
   for (const f of files) try {
@@ -30,22 +30,26 @@ async function take(files, quiet) {
       const date = local(x?.DateTimeOriginal instanceof Date ? x.DateTimeOriginal : new Date(f.lastModified)); let to = null;
       if (x?.latitude) { const p = P.photoPoint(date, x.latitude, x.longitude, gz); if (p) { points.push(p); to = p.to; } }
       if (folder) to = folder; // photos/Seoul/a.jpg belongs to Seoul, whatever the file itself says
-      if (!to) noplace++; else if (/\.(heic|heif)$/.test(n)) heic++; else media.push({ date, to, any: !!folder, ...await asMedia(f) });
+      if (!to) noplace++; else if (/\.(heic|heif)$/.test(n)) heic++; else media.push({ date, to, any: !!folder, known: x?.DateTimeOriginal instanceof Date, ...await asMedia(f) });
     } else notes.push(`${f.name}: ?`);
   } catch (e) { notes.push(`${f.name}: ${e.message}`); }
   if (heic) notes.push(t.heic(heic)); if (noplace) notes.push(t.noplace(noplace)); if (quiet) return void jobNotes.push(...notes); await refresh(notes, points.length === n0);
 }
 function place(route) { // put each photo on the stop where it was taken
   for (const l of route.legs) l.media = (l.src.media || []).slice();
-  for (const m of media) { let best = null; route.legs.forEach((l, i) => { const nx = route.legs[i + 1]; if (P.km(m.to, l.to) < 80 && (m.any ? !best : l.date.slice(0, 10) <= m.date.slice(0, 10) && (!nx || nx.date >= m.date))) best = l; }); if (best && best.media.length < 3) best.media.push(m); }
+  const y = $('year').value;
+  for (const m of media) { let best = null; route.legs.forEach((l, i) => { const nx = route.legs[i + 1]; if (P.km(m.to, l.to) < 80 && l.date.slice(0, 10) <= m.date.slice(0, 10) && (!nx || nx.date >= m.date)) best = l; });
+    if (!best && m.any && (!m.known || m.date.startsWith(y))) best = route.legs.find(l => P.km(m.to, l.to) < 80); // sorted into a city folder by hand, and not from another year
+    if (best && !m.any && !m.date.startsWith(y)) best = null; if (best && best.media.length < 3) best.media.push(m); }
 }
 async function refresh(notes = [], nothing) {
   const years = [...new Set(points.map(p => p.date.slice(0, 4)))].sort().reverse(); if (!years.length) return say([t.none, ...notes].join('\n'), true);
   const y = years.includes($('year').value) ? $('year').value : years.map(v => [v, points.filter(p => p.date.startsWith(v)).length]).sort((a, b) => b[1] - a[1])[0][0], ny = $('year').value !== y;
-  $('year').replaceChildren(...years.map(v => new Option(v, v, v === y, v === y))); if (ny || !$('title').value) $('title').value = `${y} RECAP`; if (!$('sub').value) $('sub').value = 'EVERYWHERE I WENT';
+  $('year').replaceChildren(...years.map(v => new Option(v, v, v === y, v === y))); if (ny && !ownTitle || !$('title').value) $('title').value = `${y} RECAP`; if (!$('sub').value) $('sub').value = 'EVERYWHERE I WENT';
   const route = P.buildRoute(points.filter(p => !drop.has(p)), { year: y, home: homeSet, comeHome }); $('edit').hidden = false; if (route.home) $('home').value = route.home.name;
   if (!route.legs.length) { build++; stop(); film = null; $('legs').replaceChildren(); $('stage').replaceChildren($empty); $('bar').hidden = $('out').hidden = true; return say([t.one, ...notes].join('\n'), true); }
   place(route); const s = P.stats(route); say([t.found(route.legs.length, s.cities), t.cap, ...notes].join('\n'), nothing); list(route);
+  if (listOnly) return void (listed = route);
   const my = ++build; stop(); const f = await createFilm({ mapEl: 'map', route, title: $('title').value, subtitle: $('sub').value, lang }).catch(e => { say(e.message, true); }); if (!f || my !== build) return;
   film = f; audio = null; $('stage').replaceChildren(film.canvas); $('bar').hidden = $('out').hidden = false; at = 1.4; show(); await film.draw(at, true).catch(e => say(e.message, true)); window.recap.film = film; prepare(f);
 }
@@ -96,10 +100,11 @@ async function job(token) {
     if (o.home) { homeSet = gz.city(o.home); if (!homeSet) throw Error(`Home city not found: ${o.home}`); }
     if (o.comeHome === false) comeHome = false;
     for (const group of [plan, rest]) if (group.length) { const n = points.length; await take(group, true); if (group === rest && plan.length) points.length = n; } // a checked trips.json is the final word on where you went
-    if (o.year) { if (!points.some(p => p.date.startsWith(o.year))) throw Error(`No trips in ${o.year}`); $('year').replaceChildren(new Option(o.year, o.year, true, true)); $('title').value = o.title || `${o.year} RECAP`; } else if (o.title) $('title').value = o.title;
-    if (o.subtitle) $('sub').value = o.subtitle; await refresh(jobNotes); if (!film) throw Error($('msg').textContent);
-    const c = ({ name, ja, cc, lat, lng }) => ({ name, ja, cc, lat, lng }), trips = film.legs.map(l => ({ date: l.date.slice(0, 10), from: c(l.from), to: c(l.to), mode: l.mode === 'flight' ? 'flight' : 'train', km: Math.round(l.km), photos: l.media.length, ...(l.src.auto ? { auto: true } : {}) }));
-    await tell('trips', { year: $('year').value, home: $('home').value, stats: film.stats, notes: jobNotes, trips }); if (o.list) return;
+    if (o.year) { if (!points.some(p => p.date.startsWith(o.year))) throw Error(`No trips in ${o.year}`); $('year').replaceChildren(new Option(o.year, o.year, true, true)); $('title').value = `${o.year} RECAP`; } if (o.title) { $('title').value = o.title; ownTitle = true; }
+    if (o.subtitle) $('sub').value = o.subtitle; listOnly = true; await refresh(jobNotes); if (!listed) throw Error($('msg').textContent);
+    const c = ({ name, ja, cc, lat, lng }) => ({ name, ja, cc, lat, lng }), trips = listed.legs.map(l => ({ date: l.date.slice(0, 10), from: c(l.from), to: c(l.to), mode: l.mode === 'flight' ? 'flight' : 'train', km: Math.round(l.km), photos: l.media.length, ...(l.src.auto ? { auto: true } : {}) }));
+    await tell('trips', { year: $('year').value, home: $('home').value, stats: P.stats(listed), notes: jobNotes, trips }); if (o.list) return;
+    listOnly = false; await refresh(jobNotes); if (!film) throw Error($('msg').textContent);
     if (o.music) music = await (await fetch(at('music'))).blob();
     const r = await exportWith(o.fps, p => tell('progress', p)); await tell('video', r.blob);
   } catch (e) { await tell('error', String(e?.message || e)); }
