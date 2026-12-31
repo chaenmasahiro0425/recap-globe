@@ -112,3 +112,57 @@ test('local time where the trip starts', () => {
   const summer = Date.UTC(2026, 6, 1), winter = Date.UTC(2026, 0, 5), h = (c, t) => { const x = gz.airport(c), d = new Date(t).toISOString().slice(0, 16); return (t - P.taken(d, x).t) / 36e5; };
   for (const [c, w, s] of [['ATL', -5, -4], ['JFK', -5, -4], ['DTW', -5, -4], ['MIA', -5, -4], ['ORD', -6, -5], ['DFW', -6, -5], ['DEN', -7, -6], ['PHX', -7, -7], ['LAS', -8, -7], ['SEA', -8, -7], ['ANC', -9, -8], ['HNL', -10, -10], ['YYC', -7, -6], ['YVR', -8, -7], ['YYZ', -5, -4], ['MEX', -6, -6], ['CUN', -5, -5], ['GRU', -3, -3], ['MAD', 1, 2], ['LIS', 0, 1], ['LHR', 0, 1], ['CDG', 1, 2], ['LED', 3, 3], ['CTU', 8, 8], ['HKG', 8, 8], ['DEL', 5.5, 5.5], ['DPS', 8, 8], ['CGK', 7, 7], ['PER', 8, 8], ['BNE', 10, 10], ['SYD', 11, 10], ['AKL', 13, 12], ['HND', 9, 9]]) assert.deepEqual([h(c, winter), h(c, summer)], [w, s], c);
 });
+
+const cut = (rows, ...names) => { // press × on these stops, one after the other
+  let points = P.parseCSV('date,from,to,mode\n' + rows, gz), home;
+  for (const n of names) { const r = P.buildRoute(points, { year: 2026, home }), l = r.legs.find(x => x.to.name === n && !x.src.auto); assert.ok(l, n); home = r.home; const o = P.removeStop(points, r, l); points = points.filter(p => !o.drop.has(p)).map(p => o.swap.get(p) || p); }
+  return P.buildRoute(points, { year: 2026, home }).legs.map(l => l.to.name);
+};
+test('a stop you remove stays away, although the next flight leaves from there', () => {
+  const rows = '2026-03-01,HND,CDG,flight\n2026-03-05,CDG,FCO,flight\n2026-03-09,FCO,HND,flight\n2026-05-01,HND,ICN,flight\n2026-05-04,ICN,HND,flight';
+  assert.deepEqual(cut(rows, 'Seoul'), ['Paris', 'Rome', 'Tokyo']);
+  assert.deepEqual(cut(rows, 'Rome'), ['Paris', 'Tokyo', 'Seoul', 'Tokyo']);
+  assert.deepEqual(cut(rows, 'Paris'), ['Rome', 'Tokyo', 'Seoul', 'Tokyo']);
+  assert.deepEqual(cut(rows, 'Paris', 'Rome'), ['Seoul', 'Tokyo']);
+  assert.deepEqual(cut(rows, 'Rome', 'Paris', 'Seoul'), []);
+  assert.deepEqual(cut(rows + '\n2026-05-04,ICN,HND,flight', 'Seoul'), ['Paris', 'Rome', 'Tokyo']); // the way back is in two calendars
+  assert.deepEqual(cut('2026-02-03,HND,ICN,flight\n2026-02-07,ICN,HND,flight', 'Seoul'), []); // not "way home: Seoul"
+});
+test('removing a stop leaves other trips alone', () => {
+  const pts = P.parseCSV('date,from,to\n2026-03-01,HND,CDG\n2027-04-02,HND,CDG', gz), r = P.buildRoute(pts, { year: 2026 }), o = P.removeStop(pts, r, r.legs[0]);
+  assert.deepEqual([...o.drop].map(p => p.date.slice(0, 4)), ['2026']); assert.equal(o.swap.size, 0);
+  assert.deepEqual(cut('2026-01-01,HND,ICN,flight\n2026-01-02,ICN,HND,flight\n2026-01-03,ICN,CDG,flight\n2026-01-05,CDG,HND,flight', 'Seoul'), ['Seoul', 'Paris', 'Tokyo']);
+});
+test('removing one trip leaves a second trip to the same city alone', () => {
+  assert.deepEqual(cut('2026-02-03,HND,ICN,flight\n2026-02-07,ICN,HND,flight\n2026-08-03,HND,ICN,flight\n2026-08-07,ICN,HND,flight', 'Seoul'), ['Seoul', 'Tokyo']);
+});
+test('a row that adds two stops loses only the one you remove', () => {
+  const rows = '2026-02-03,HND,SIN,flight\n2026-02-07,BKK,FCO,flight\n2026-02-12,FCO,HND,flight';
+  assert.deepEqual(cut(rows, 'Bangkok'), ['Singapore', 'Rome', 'Tokyo']); assert.deepEqual(cut(rows, 'Rome'), ['Singapore', 'Bangkok', 'Tokyo']);
+});
+test('rows of the same day keep their order when a stop is removed', () => {
+  assert.deepEqual(cut('2026-02-03,HND,ICN,flight\n2026-02-07,ICN,HND,flight\n2026-02-07,HND,CDG,flight\n2026-02-12,CDG,HND,flight', 'Seoul'), ['Paris', 'Tokyo']);
+});
+test('home is where the first trip leaves from when nobody comes back', () => {
+  assert.equal(csv('2026-01-05,HND,CDG,flight\n2026-03-10,,Kyoto,\n2026-07-10,,Cancún,').home.name, 'Tokyo');
+});
+test('business words are not airports, real flights still are', () => {
+  const n = s => P.parseICS(ev('20260310T030000Z', s), gz).length;
+  for (const s of ['CRM - SFA 定例', 'CRM → SFA データ移行', 'SFA-CRM連携', 'ABC - CRM 定例', 'CRM - SFA 2026', 'RFP - SLA review FY2026', 'CRM - SFA 定例 FY26', 'CRM - SFA 定例 ID123', 'CRM - SFA FY26']) assert.equal(n(s), 0, s);
+  for (const s of ['HND → SYD XX303', 'HND-ITM', 'HND→SYD 出張', 'HND-ITM 商談', 'COO-CDG', 'BOM - DEL', 'Flight SFA-CRM', 'SFA-CRM XX123', 'COO-CDG 商談 XX123']) assert.equal(n(s), 1, s);
+});
+test('how you travelled, in your own words', () => {
+  const modes = { 新幹線: 'ground', bus: 'ground', Train: 'ground', 車: 'ground', フェリー: 'ground', Flight: 'flight', 飛行機: 'flight', plane: 'flight', 'business flight': 'flight', Airbus: 'flight', 'airport bus': 'ground' };
+  for (const [mode, want] of Object.entries(modes)) {
+    const a = P.parseJSON(JSON.stringify({ trips: [{ date: '2026-02-03', from: 'Tokyo', to: 'Fukuoka', mode }] }), gz), b = P.parseCSV(`date,from,to,mode\n2026-02-03,Tokyo,Fukuoka,${mode}`, gz);
+    for (const x of [a, b]) assert.equal(P.buildRoute(x, { year: 2026 }).legs[0].mode, want, mode);
+  }
+  assert.equal(P.buildRoute(P.parseJSON('{"trips":[{"date":"2026-02-03","from":"Tokyo","to":"Fukuoka"}]}', gz), { year: 2026 }).legs[0].mode, 'flight'); // not given: by distance
+});
+test('a CSV saved by Excel in any of its encodings', () => {
+  const sjis = Buffer.from('k/qVdCyTc45zCjIwMjYtMDItMDMsi56Tcwo=', 'base64'), u16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('date,city\n2026-02-03,京都\n', 'utf16le')]), cp1252 = Buffer.from('date,city\n2026-02-03,Zürich\n2026-02-05,São Paulo\n2026-02-09,Málaga\n', 'latin1');
+  const names = b => P.readCSV(b, gz).map(x => x.to.name);
+  assert.deepEqual(names(sjis), ['Kyoto']); assert.deepEqual(names(u16), ['Kyoto']); assert.deepEqual(names(cp1252), ['Zurich', 'Sao Paulo', 'Malaga']);
+  assert.equal(P.readCSV(Buffer.from('date,from,to\n2026-01-01,Zürich,Paris', 'latin1'), gz)[0].from.name, 'Zurich'); assert.deepEqual(names(Buffer.from('date,city\n2026-02-03,京都', 'utf16le')), ['Kyoto']);
+  assert.deepEqual(names(Buffer.from('\ufeffdate,city\n2026-02-03,京都\n')), ['Kyoto']); assert.throws(() => names(Buffer.from('a,b\n1,2')), /date/);
+});

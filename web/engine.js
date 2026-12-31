@@ -152,9 +152,9 @@ export async function createFilm({ mapEl, route, title = '2026 RECAP', subtitle 
   }
 
   // ---- opening: the camera flies through the first zero of the title ----
-  const [w1, ...rest] = title.toUpperCase().trim().split(/\s+/), w2 = rest.join(' ') || 'RECAP';
-  const fit = (s, w) => { const z = 400 * w / width(s, 400, 0, EN, 400); return Math.min(z, 620); }, z1 = fit(w1, 820), z2 = fit(w2, 820), cap = .7, hole = w1.search(/[0ODQ689]/);
-  const y1 = 760 + z1 * cap, y2 = y1 + 44 + z2 * cap, y3 = y2 + 92, zx = hole < 0 ? 540 : 540 - width(w1, z1, 0, EN, 400) / 2 + width(w1.slice(0, hole), z1, 0, EN, 400) + width(w1[hole], z1, 0, EN, 400) / 2, zy = y1 - z1 * cap / 2;
+  const [w1, ...rest] = title.toUpperCase().trim().split(/\s+/), w2 = rest.join(' '); // a title without a space is one line
+  const fit = (s, w) => { const z = 400 * w / width(s, 400, 0, EN, 400); return Math.min(z, 620); }, z1 = fit(w1, 820), z2 = w2 ? fit(w2, 820) : 0, cap = .7, hole = w1.search(/[0ODQ689]/);
+  const y1 = (w2 ? 760 : 1034 - z1 * cap / 2) + z1 * cap, y2 = w2 ? y1 + 44 + z2 * cap : y1, y3 = y2 + 92, zx = hole < 0 ? 540 : 540 - width(w1, z1, 0, EN, 400) / 2 + width(w1.slice(0, hole), z1, 0, EN, 400) + width(w1[hole], z1, 0, EN, 400) / 2, zy = y1 - z1 * cap / 2;
   async function intro(t, wait) {
     const B = t / BEAT, p = clamp((B - 2.6) / 1.4), into = p > .78; if (into) await globe(0, wait); else { g.globalAlpha = 1; const k = g.createLinearGradient(0, 0, 0, H); k.addColorStop(0, '#050818'); k.addColorStop(1, '#0d1a3c'); g.fillStyle = k; g.fillRect(0, 0, W, H); for (const [x, y, r, a] of stars) { const z = 1 + .06 * B + p * p * 1.5; g.globalAlpha = a; g.fillStyle = '#fff'; g.beginPath(); g.arc(540 + (x - 540) * z, 960 + (y - 960) * z, r, 0, 7); g.fill(); } g.globalAlpha = 1; }
     if (!into) { const cy = lerp(2050, 900, p ** 2), r = lerp(1050, 520, p ** 2); const k = g.createRadialGradient(540, cy, r * .9, 540, cy, r * 1.2); k.addColorStop(0, 'rgba(80,150,255,.85)'); k.addColorStop(1, 'rgba(80,150,255,0)'); g.fillStyle = k; g.fillRect(0, 0, W, H); g.save(); g.beginPath(); g.arc(540, cy, r, 0, 7); g.clip(); const k2 = g.createRadialGradient(540 - r * .3, cy - r * .5, 10, 540, cy, r); k2.addColorStop(0, '#2f7fd6'); k2.addColorStop(1, '#0b2a63'); g.fillStyle = k2; g.fill(); g.restore(); }

@@ -46,11 +46,13 @@ export async function collect(dir, tmp) {
     const r = await fetch(l.replace(/^webcal:/, 'https:')).catch(() => null), t = r?.ok ? await r.text() : ''; if (!t.includes('BEGIN:VCALENDAR')) throw Error(`calendar-url.txt, address ${i + 1}: could not read a calendar${r ? ` (${r.status})` : ''}`); const f = path.join(tmp, `calendar-${i}.ics`); fs.writeFileSync(f, t, { mode: 0o600 }); add(f, null); }
   if (!files.length) throw Error(`Nothing to read in ${dir}. Put a calendar file, photos or trips.json there.`); return { files, notes };
 }
+// Chrome gets its own profile for each video, so two can run at once. It may still be writing when it is told to stop
+const clean = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* left in the temp folder */ } };
 const table = r => r.trips.map(t => [t.date, t.mode === 'flight' ? 'flight' : 'ground', `${t.from.name} -> ${t.to.name}`, `${t.km.toLocaleString('en-US')} km`, t.photos ? `${t.photos} photo${t.photos > 1 ? 's' : ''}` : '', t.auto ? '(way home, added)' : ''].filter(Boolean).join('  ')).join('\n');
 
 export async function make(args) {
   const o = options(args); if (o.help) return console.log(HELP); if (o.out && !/\.mp4$/i.test(o.out)) throw Error('--out must end with .mp4'); const dir = path.resolve(o.folder), exe = findChrome(o.chrome), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'recap-globe-')), token = crypto.randomBytes(16).toString('hex'); let chrome, server;
-  fs.mkdirSync(shelf, { recursive: true }); const stop = () => { chrome?.kill(); fs.rmSync(tmp, { recursive: true, force: true }); process.exit(130); }; process.once('SIGINT', stop).once('SIGTERM', stop);
+  fs.mkdirSync(shelf, { recursive: true }); const stop = () => { chrome?.kill('SIGKILL'); clean(tmp); process.exit(130); }; process.once('SIGINT', stop).once('SIGTERM', stop);
   try {
     const { files, notes } = await collect(dir, tmp), plan = files.find(f => f.name === 'trips.json' && !f.folder); if (o.music && !fs.existsSync(o.music)) throw Error(`Not found: ${o.music}`);
     if (plan) { let j; try { j = JSON.parse(fs.readFileSync(plan.file, 'utf8')); } catch (e) { throw Error(`trips.json is not valid JSON: ${e.message}`); } for (const k of ['year', 'home', 'title', 'subtitle']) if (j[k] && !o[k]) o[k] = String(j[k]); if (j.comeHome === false) o.comeHome = false; }
@@ -69,10 +71,10 @@ export async function make(args) {
             if (o.save) { const f = path.join(dir, 'trips.json'); if (fs.existsSync(f)) console.log(`note: ${path.relative('.', f)} already exists, left as it is`); else { fs.writeFileSync(f, JSON.stringify({ year: result.year, home: result.home, comeHome: false, trips: result.trips.map(({ date, from, to, mode }) => ({ date, from, to, mode })) }, null, 1) + '\n'); console.log(`saved: ${path.relative('.', f)}`); } } if (o.list) end(done); }
         } catch (e) { end(fail, e); } }); return true;
       }, 0, port => {
-        chrome = spawn(exe, ['--headless=new', `--user-data-dir=${path.join(root, '../.cache/chrome')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--window-size=1280,1000', '--remote-debugging-port=0', `http://localhost:${port}/?job=${token}`], { stdio: 'ignore' });
+        chrome = spawn(exe, ['--headless=new', `--user-data-dir=${path.join(tmp, 'chrome')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--window-size=1280,1000', '--remote-debugging-port=0', `http://localhost:${port}/?job=${token}`], { stdio: 'ignore' });
         chrome.on('error', e => end(fail, e)).on('exit', c => end(fail, Error(`Chrome could not start (${c ?? 'stopped by the system'}). If this ran inside a sandbox (Codex), run the same command again outside the sandbox, with the user's approval. Nothing else needs to change.`)));
       }, e => end(fail, e));
     });
     if (video) { const want = path.resolve(o.out || `recap-${result.year}.mp4`); let out = want; for (let n = 2; ; n++) try { fs.copyFileSync(video, out, fs.constants.COPYFILE_EXCL); break; } catch (e) { if (e.code !== 'EEXIST') throw e; out = want.replace(/\.mp4$/i, `-${n}.mp4`); } console.log(`\nsaved: ${out} (${(fs.statSync(out).size / 1e6).toFixed(0)} MB)`); }
-  } finally { if (chrome && chrome.exitCode === null) { const gone = new Promise(r => chrome.removeAllListeners('exit').once('exit', r)); chrome.kill(); await Promise.race([gone, new Promise(r => setTimeout(r, 4000))]); } server?.closeAllConnections?.(); server?.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { if (chrome && chrome.exitCode === null) { const gone = new Promise(r => chrome.removeAllListeners('exit').once('exit', r)); chrome.kill(); await Promise.race([gone, new Promise(r => setTimeout(r, 4000))]); } server?.closeAllConnections?.(); server?.close(); clean(tmp); }
 }
