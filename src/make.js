@@ -31,13 +31,13 @@ function options(args) {
   for (let i = 0; i < args.length; i++) { const a = args[i]; if (flag[a]) o[flag[a]] = true; else if (a === '--no-return') o.comeHome = false; else if (a.startsWith('--')) { const k = a.slice(2); if (!val.includes(k) || args[i + 1] === undefined) throw Error(`Unknown or incomplete option: ${a}`); o[k] = args[++i]; } else if (n++) throw Error(`One folder only: ${a}`); else o.folder = a; }
   o.fps = Number(o.fps); if (![30, 60].includes(o.fps)) throw Error('--fps is 30 or 60'); if (!['en', 'ja'].includes(o.lang)) throw Error('--lang is en or ja'); if (o.year && !/^\d{4}$/.test(o.year)) throw Error('--year looks like 2026'); return o;
 }
-async function collect(dir, tmp) {
+export async function collect(dir, tmp) {
   if (!fs.existsSync(dir)) throw Error(`Folder not found: ${dir}`);
   const files = [], notes = [], add = (file, folder, name = path.basename(file)) => files.push({ file, name, folder, type: TYPE[path.extname(name).toLowerCase()] || '', time: fs.statSync(file).mtimeMs });
   const walk = (d, folder) => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const f = path.join(d, e.name), x = path.extname(e.name).toLowerCase(); if (e.name.startsWith('.')) continue;
     if (e.isDirectory()) { walk(f, e.name); continue; } if (!e.isFile()) continue;
-    if (/^\.hei[cf]$/.test(x)) { if (process.platform !== 'darwin') { notes.push(`${e.name}: HEIC cannot be shown, export it as JPEG`); continue; } const j = path.join(tmp, files.length + '.jpg'); execFileSync('sips', ['-s', 'format', 'jpeg', '-Z', '2400', f, '--out', j], { stdio: 'ignore' }); add(j, folder, path.basename(e.name, path.extname(e.name)) + '.jpg'); }
+    if (/^\.hei[cf]$/.test(x)) { if (process.platform !== 'darwin') { notes.push(`${e.name}: HEIC cannot be shown, export it as JPEG`); continue; } const j = path.join(tmp, files.length + '.jpg'); try { execFileSync('sips', ['-s', 'format', 'jpeg', '-Z', '2400', f, '--out', j], { stdio: 'ignore' }); if (!fs.existsSync(j)) throw Error('no output'); } catch { notes.push(`${e.name}: could not be opened, left out`); continue; } const at = fs.statSync(f); fs.utimesSync(j, at.atime, at.mtime); add(j, folder, path.basename(e.name, path.extname(e.name)) + '.jpg'); }
     else if (e.name === 'trips.json' && folder) notes.push(`${folder}/trips.json was ignored. Only the one directly in the folder counts`);
     else if (TYPE[x]) add(f, folder);
   } };
