@@ -125,13 +125,16 @@ const icsDate = s => { const m = real(String(s).match(/^(\d{4})(\d\d)(\d\d)(?:T(
 export const parseICS = (text, gz) => parseEvents(icsEvents(text).map(e => ({ date: icsDate(e.DTSTART), s: e.SUMMARY || '', loc: e.LOCATION || '', off: /CANCELLED/i.test(e.STATUS || '') })), gz);
 // the same events as the Google Calendar API returns them: { items: [...] } or { events: [...] }
 const parseAPI = (list, gz) => parseEvents(list.map(e => { const d = String(e?.start?.dateTime || e?.start?.date || ''); return { date: /^\d{4}-\d\d-\d\d/.test(d) ? d.length > 10 ? d : d + 'T12:00' : null, s: String(e?.summary || ''), loc: String(e?.location || ''), off: e?.status === 'cancelled' }; }), gz);
+// "CRM - SFA sync" is a meeting, although both are airports. Two signs of work: not a flight. A flight number takes one away
+const WORK = /^(SDK|PMO|COO|CRM|SFA|ROI|GPT|SQL|RFP|SLA|CPC|SDR|PJM|MVP|STG|CDP|EDI|TMS|POS|TAM|SOM|CAE|PLM|VPN|LAN|ACC)$/, MEETING = /定例|会議|商談|打ち?合わ?せ|連携|導入|研修|勉強会|レビュー|面談|デモ|資料|\b(MTG|meeting|sync|review|demo|kick-?off|call|weekly|1on1|training|integration)\b/i;
+const isWork = (s, codes) => codes.slice(0, 2).filter(c => WORK.test(c)).length + MEETING.test(s) - /\b(?!FY|ID|NO|PJ)[A-Z]{2}(?!20\d\d\b)\d{1,4}\b/.test(s) > 1;
 function parseEvents(events, gz) {
   const out = [], miss = []; out.miss = miss;
   for (const { date: d, s, loc, off } of events) {
     if (off || !d) continue; const put = p => out.push({ ...p, ...when(d, p.from || p.to) });
     const isFlight = /flight|フライト|✈|飛行機|搭乗/i.test(s), isTrain = /\btrain to\b|新幹線|🚄|のぞみ|\brail\b/i.test(s), isStay = /^stay at|hotel|ホテル|🏨|check.?in|宿泊/i.test(s);
     const codes = isTrain ? [] : (s.match(/\b[A-Z]{3}\b/g) || []).filter(c => gz.airport(c));
-    if (codes.length >= 2 && (isFlight || /[-–→>~〜]/.test(s))) { put({ kind: 'flight', from: gz.airport(codes[0]), to: gz.airport(codes[1]) }); continue; }
+    if (codes.length >= 2 && (isFlight || /[-–→>~〜]/.test(s) && !isWork(s, codes))) { put({ kind: 'flight', from: gz.airport(codes[0]), to: gz.airport(codes[1]) }); continue; }
     const m = s.match(/(?:flight|train) to ([^(（\n]+)/i);
     if (m) {
       const to = gz.city(m[1]) || gz.address(m[1]), c = !isTrain && (loc.match(/\b[A-Z]{3}\b/g) || []).find(x => gz.airport(x));
@@ -146,6 +149,10 @@ function parseEvents(events, gz) {
   return out;
 }
 
+// how people write it, in a spreadsheet or in trips.json
+const GROUND = /\btrain|rail|shinkansen|\bcar\b|\bbus\b|coach|taxi|drive|ferry|boat|\bship\b|ground|電車|列車|新幹線|特急|車|バス|船|フェリー/i, AIR = /flight|\bfly|\bplane\b|\bair(plane|lines?|craft|bus)?\b|飛行機|空路/i;
+const kindOf = mode => { const m = String(mode || ''); return AIR.test(m) ? 'flight' : GROUND.test(m) ? 'train' : 'visit'; };
+
 // ---------- spreadsheet (.csv): date, city or airport code, optional from / mode ----------
 export function parseCSV(text, gz) {
   const rows = text.replace(/^\ufeff/, '').split(/\r?\n/).filter(l => l.trim()).map(l => (l.match(/("([^"]|"")*"|[^,\t]*)(,|\t|$)/g) || []).map(c => c.replace(/[,\t]$/, '').replace(/^"|"$/g, '').replace(/""/g, '"').trim()));
@@ -159,9 +166,18 @@ export function parseCSV(text, gz) {
     const d = real(String(r[iD]).match(/(\d{4})\D(\d{1,2})(?:\D(\d{1,2}))?/)), to = find(r[iT]);
     if (!d || !to) { if (r[iT]) miss.push(d ? r[iT] : `${r[iT]} (${r[iD]}?)`); continue; }
     const from = iF >= 0 ? find(r[iF]) : null; if (iF >= 0 && r[iF] && !from) miss.push(r[iF]); const mode = iM >= 0 ? r[iM] : '';
-    out.push({ date: `${d[1]}-${d[2].padStart(2, '0')}-${(d[3] || '15').padStart(2, '0')}T12:00`, kind: /train|car|bus|ground|電車|新幹線|車/i.test(mode) ? 'train' : /flight|plane|air|飛行機/i.test(mode) ? 'flight' : 'visit', from, to });
+    out.push({ date: `${d[1]}-${d[2].padStart(2, '0')}-${(d[3] || '15').padStart(2, '0')}T12:00`, kind: kindOf(mode), from, to });
   }
   out.miss = miss; return out;
+}
+
+// Excel does not always save UTF-8: Japanese Excel writes Shift_JIS, European Excel Windows-1252. Keep the reading that finds the most places
+export function readCSV(buf, gz) {
+  const b = new Uint8Array(buf), as = (enc, fatal) => new TextDecoder(enc, { fatal }).decode(b);
+  if (b[0] === 0xff && b[1] === 0xfe || b[1] === 0) return parseCSV(as('utf-16le'), gz); if (b[0] === 0xfe && b[1] === 0xff || b[0] === 0) return parseCSV(as('utf-16be'), gz);
+  try { return parseCSV(as('utf-8', true), gz); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+  let best = null, err; for (const enc of ['shift_jis', 'windows-1252']) try { const r = parseCSV(as(enc), gz); if (!best || r.length > best.length || r.length === best.length && r.miss.length < best.miss.length) best = r; } catch (e) { err ||= e; }
+  if (!best) throw err; return best;
 }
 
 // ---------- Google Maps Timeline (Android, iPhone and the old Takeout format) ----------
@@ -180,7 +196,7 @@ export function parseJSON(text, gz) {
   if (Array.isArray(j?.trips)) { const miss = [], out = j.trips.map(t => {
     const p = x => !x ? null : typeof x === 'object' ? (x.name && x.cc && isFinite(x.lat) && isFinite(x.lng) ? { ja: x.name, pop: 0, ...x, lat: +x.lat, lng: +x.lng } : null) : /^[A-Z]{3}$/.test(x) && gz.airport(x) || gz.city(x) || gz.address(x);
     const d = real(String(t.date ?? '').match(/^(\d{4})-?(\d\d)(?:-?(\d\d))?(T\d\d:\d\d)?/));
-    const x = { date: d && `${d[1]}-${d[2]}-${d[3] || '15'}${d[4] || 'T12:00'}`, kind: /train|car|ground/.test(t.mode) ? 'train' : t.mode === 'flight' ? 'flight' : 'visit', from: p(t.from), to: p(t.to || t.city) }, name = x => typeof x === 'object' ? x.name || JSON.stringify(x) : String(x);
+    const x = { date: d && `${d[1]}-${d[2]}-${d[3] || '15'}${d[4] || 'T12:00'}`, kind: kindOf(t.mode), from: p(t.from), to: p(t.to || t.city) }, name = x => typeof x === 'object' ? x.name || JSON.stringify(x) : String(x);
     if (t.from && !x.from) miss.push(name(t.from)); if (!x.to) miss.push(name(t.to || t.city || '?')); else if (!x.date) miss.push(`${name(t.to || t.city)} (${t.date}?)`); return x;
   }).filter(x => x.date && x.to); out.miss = miss; return out; }
   const ev = j?.items || j?.events || (Array.isArray(j) && j.some(e => e?.start?.date || e?.start?.dateTime) ? j : null); if (Array.isArray(ev)) return parseAPI(ev, gz);
@@ -195,7 +211,8 @@ export function guessHome(points) {
   const seq = []; const push = (c, d) => { const z = seq[seq.length - 1]; if (c && !(z && same(z.c, c))) seq.push({ c, d }); };
   for (const p of points) { push(p.from, p.date); push(p.to, p.date); }
   const n = new Map(); seq.forEach(({ c, d }, i) => { const k = [...n.keys()].find(x => same(x, c)) || c, o = n.get(k) || { c: k, w: 0, stay: 0 }; o.w++; if (seq[i + 1]) o.stay += Date.parse(seq[i + 1].d) - Date.parse(d); n.set(k, o); });
-  return [...n.values()].sort((a, b) => b.w - a.w || b.stay - a.stay)[0]?.c || null;
+  const top = [...n.values()].sort((a, b) => b.w - a.w || b.stay - a.stay)[0]; // nobody came back anywhere: then it is where the first trip left from
+  return (top?.w === 1 && points[0].from) || top?.c || null;
 }
 export function buildRoute(points, { year, home, comeHome = true } = {}) {
   const P = points.filter(p => p.to && p.date && (!year || p.date.startsWith(String(year)))), at0 = order(P), moment = p => at0.get(p);
@@ -217,6 +234,18 @@ export function buildRoute(points, { year, home, comeHome = true } = {}) {
   for (const p of P) { if (p.from && !same(at, p.from)) go(p.from, p, km(at, p.from) > 500 ? 'flight' : 'ground'); go(stop.get(p) || p.to, p); }
   if (comeHome && legs.length && !same(at, home)) { const last = legs[legs.length - 1]; go(home, { date: last.date, t: last.t, kind: 'visit', auto: true }); }
   return { home, legs };
+}
+// what changes in the points when you take one stop out of the route. The next trip often says it leaves from there, and that would bring the stop back
+export function removeStop(points, route, l) {
+  const i = route.legs.indexOf(l), nx = route.legs[i + 1], pv = route.legs[i - 1], drop = new Set(), swap = new Map(), shown = new Set(route.legs.map(x => x.src));
+  const time = p => p.t ?? taken(p.date, p.from || p.to).t, next = nx?.src.from && nx.src, again = p => next && p.from.name === next.from.name && p.to.name === next.to.name && Math.abs(time(p) - time(next)) < 36 * 36e5; // the same trip in a second calendar
+  if (pv?.src === l.src) swap.set(l.src, { ...l.src, to: l.src.from, from: null, media: undefined }); // one row, two stops: keep the other one
+  else if (nx?.src !== l.src) drop.add(l.src);
+  for (const p of points) {
+    if (drop.has(p) || swap.has(p) || p.date.slice(0, 4) !== l.date.slice(0, 4)) continue; if (!shown.has(p) && km(p.to, l.to) < 80 && during(l, nx, p)) drop.add(p);
+    else if (p.from && same(p.from, l.to) && (p === l.src || p === next || again(p))) swap.set(p, { ...p, from: null });
+  }
+  return { drop, swap }; // swap: the same row with less in it, in the same place of your list
 }
 export function stats(route) {
   const f = route.legs.filter(l => l.mode === 'flight'), total = route.legs.reduce((s, l) => s + l.km, 0), key = c => c.name + c.cc;
